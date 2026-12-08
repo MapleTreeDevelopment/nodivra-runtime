@@ -74,7 +74,8 @@ public enum RuntimeCompiler {
                         }
                     }
                     if f == .shiftRegister && b.number("tap", 1) > b.number("length", 8) { fail("Das Ausgangsbit liegt außerhalb des Schieberegisters.", b) }
-                    if [.pi, .pwm, .limit].contains(f) && b.number("minimum", 0) >= b.number("maximum", 100) { fail("Minimum muss kleiner als Maximum sein.", b) }
+                    if [.pi, .setpoint, .pwm, .limit].contains(f) && b.number("minimum", 0) >= b.number("maximum", 100) { fail("Minimum muss kleiner als Maximum sein.", b) }
+                    if f == .setpoint && (b.number("initial", 0) < b.number("minimum", 0) || b.number("initial", 0) > b.number("maximum", 100)) { fail("Der Startwert muss im eingestellten Wertebereich liegen.", b) }
                     if [.staircase, .comfort].contains(f) && b.number("warning", 0) >= b.number("duration", 5) { fail("Die Vorwarnzeit muss kürzer als die Laufzeit sein.", b) }
                     if f == .yearClock {
                         for key in ["start", "end"] {
@@ -130,7 +131,7 @@ public enum RuntimeCompiler {
             if b.negatedInputs.contains(where: { !(0..<b.inputCount).contains($0) }) { fail("Ungültiger negierter Eingang.", b) }
             for pin in 0..<b.inputCount {
                 let n = g.wires.filter { $0.target == b.id && $0.input == pin }.count
-                if n == 0 && b.kind != .haCondition && !(g.usesPLCCycle && b.unusedDigitalInput(pin) != nil) { fail(b.variableDuration && pin == 2 ? "Verbinde T mit einem Zeitwert in Sekunden, zum Beispiel einer Wertauswahl oder einem Analogmerker." : "Verbinde Eingang \(pin + 1).", b) }
+                if n == 0 && b.kind != .haCondition && !(b.function == .setpoint && pin == 1 && b.text("setpointSource", "Fest") == "Fest") && !(g.usesPLCCycle && b.unusedDigitalInput(pin) != nil) { fail(b.variableDuration && pin == 2 ? "Verbinde T mit einem Zeitwert in Sekunden, zum Beispiel einer Wertauswahl oder einem Analogmerker." : "Verbinde Eingang \(pin + 1).", b) }
                 if n > 1 { fail("Verwende ODER, um mehrere Signale an einem Eingang zusammenzuführen.", b) }
             }
             if [.state, .stateMatch, .numeric, .button, .output].contains(b.kind) {

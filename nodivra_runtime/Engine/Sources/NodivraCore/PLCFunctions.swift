@@ -13,7 +13,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
     case valueSelect
     case nand, nor, andEdge, nandEdge, edge, onOffDelay, retentiveOnDelay, wipingRelay, delayedPulse, clockPulse, randomDelay, staircase, comfort
     case yearClock, astroClock, stopwatch, counter, hours, frequency, firstCycle
-    case threshold, differenceThreshold, comparator, monitor, amplifier, impulseRelay, shiftRegister, multiplexer, ramp, pi, pwm, math, mathError, filter, minMax, average, toInteger, toFloat, debounce, limit
+    case threshold, differenceThreshold, comparator, monitor, amplifier, impulseRelay, shiftRegister, multiplexer, ramp, pi, setpoint, pwm, math, mathError, filter, minMax, average, toInteger, toFloat, debounce, limit
     public var title: String {
         switch self {
         case .valueSelect: "Wertauswahl"
@@ -24,7 +24,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .counter: "Vor-/Rückwärtszähler"; case .hours: "Betriebsstundenzähler"; case .frequency: "Schwellwertschalter · Frequenz"
         case .firstCycle: "Anlaufimpuls"
         case .threshold: "Analoger Schwellwertschalter"; case .differenceThreshold: "Differenzschwellwertschalter"; case .comparator: "Analogkomparator"; case .monitor: "Analogüberwachung"; case .amplifier: "Analogverstärker"
-        case .impulseRelay: "Stromstoßrelais"; case .shiftRegister: "Schieberegister"; case .multiplexer: "Analoger Multiplexer"; case .ramp: "Rampensteuerung"; case .pi: "PI-Regler"; case .pwm: "Impulsdauermodulator · PWM"
+        case .impulseRelay: "Stromstoßrelais"; case .shiftRegister: "Schieberegister"; case .multiplexer: "Analoger Multiplexer"; case .ramp: "Rampensteuerung"; case .pi: "PI-Regler"; case .setpoint: "Sollwertregler"; case .pwm: "Impulsdauermodulator · PWM"
         case .math: "Mathematische Funktion"; case .mathError: "Rechenfehler erkennen"; case .filter: "Analogfilter"; case .minMax: "Max/Min"; case .average: "Mittelwert"; case .toInteger: "Gleitpunkt → Ganzzahl"; case .toFloat: "Ganzzahl → Gleitpunkt"; case .debounce: "Signal entprellen"; case .limit: "Analogwert begrenzen"
         }
     }
@@ -35,7 +35,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .yearClock, .astroClock: "Schaltuhren"
         case .counter, .hours, .frequency: "Zähler"
         case .impulseRelay, .shiftRegister, .firstCycle: "Speicher & Relais"
-        case .ramp, .pi, .pwm: "Regelung"
+        case .ramp, .pi, .setpoint, .pwm: "Regelung"
         default: "Analogfunktionen"
         }
     }
@@ -51,6 +51,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .impulseRelay: [("Trg", .digital), ("S", .digital), ("R", .digital)]
         case .shiftRegister: [("In", .digital), ("Trg", .digital), ("Dir", .digital), ("R", .digital)]
         case .multiplexer: [("En", .digital), ("S1", .digital), ("S2", .digital)]
+        case .setpoint: [("PV · Istwert", .analog), ("SP · Sollwert", .analog), ("En · Freigabe", .digital), ("R", .digital)]
         case .pi: [("PV", .analog), ("R", .digital)]
         case .ramp: [("En", .digital), ("Sel", .digital), ("R", .digital)]
         case .pwm: [("Ax", .analog), ("En", .digital)]
@@ -63,7 +64,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         }
     }
     public var analogOutput: Bool { [.valueSelect, .stopwatch, .amplifier, .multiplexer, .ramp, .pi, .math, .filter, .minMax, .average, .toInteger, .toFloat, .limit].contains(self) }
-    public var hasValueOutput: Bool { [.counter, .hours, .frequency].contains(self) }
+    public var hasValueOutput: Bool { [.counter, .hours, .frequency, .setpoint].contains(self) }
     public var parameters: [PLCParameter] {
         let on = PLCParameter("onTime", "Einschaltzeit · s", 5, 0.1...86400), off = PLCParameter("offTime", "Ausschaltzeit · s", 5, 0.1...86400)
         let duration = PLCParameter("duration", "Dauer · s", 5, 0.1...86400)
@@ -90,6 +91,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .shiftRegister: [.init("length", "Registerlänge", 8, 1...32), .init("tap", "Ausgangsbit", 1, 1...32)]
         case .multiplexer: (1...4).map { .init("value\($0)", "Wert \($0)", Double($0 * 25)) }
         case .ramp: [.init("level1", "Stufe 1", 25), .init("level2", "Stufe 2", 75), .init("rate", "Änderung je Sekunde", 10, 0.001...1e9), .init("initial", "Startwert", 0)]
+        case .setpoint: [.init("setpointSource", "Sollwertquelle", "Fest", ["Fest", "Eingang SP"]), .init("setpoint", "Sollwert", 300), .init("tolerance", "Toleranz ±", 10, 0...1e9), .init("step", "Schrittweite der Stellgröße", 2, 0.001...1e9), .init("interval", "Wartezeit zwischen Schritten · s", 5, 2...3600), .init("minimum", "Ausgang Minimum", 0), .init("maximum", "Ausgang Maximum", 100), .init("initial", "Startwert der Stellgröße", 0), .init("effect", "Höhere Stellgröße", "Erhöht den Istwert", ["Erhöht den Istwert", "Senkt den Istwert"])]
         case .pi: [.init("setpoint", "Sollwert", 20), .init("kp", "Verstärkung Kp", 1), .init("ti", "Nachstellzeit Ti · s", 60, 0.1...86400), .init("minimum", "Ausgang Minimum", 0), .init("maximum", "Ausgang Maximum", 100)]
         case .pwm: [.init("period", "Periode · s", 10, 0.2...86400), .init("minimum", "Eingang bei 0 %", 0), .init("maximum", "Eingang bei 100 %", 100)]
         case .math: [.init("operation", "Rechenart", "+", ["+", "−", "×", "÷"])]
@@ -120,6 +122,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .astroClock: "Ein zwischen berechnetem Sonnenaufgang und Sonnenuntergang. Für Dunkelheit den Ausgang negieren. Standort und Versatz sind einstellbar."
         case .yearClock: "Jährliches Datumsfenster einschließlich beider Tage, auch über den Jahreswechsel. Zeitzone des Programms."
         case .shiftRegister: "Schiebt bei jeder steigenden Trg-Flanke. Dir kehrt die Richtung um; R leert das Register. Q zeigt das ausgewählte Bit."
+        case .setpoint: "Regelt den Istwert schrittweise auf einen festen oder an SP angeschlossenen Sollwert. En gibt die Regelung frei. Innerhalb der Toleranz wird der Ausgang gehalten. R setzt die Stellgröße auf den Startwert zurück. Q meldet den erreichten Sollwert, AQ liefert die begrenzte Stellgröße."
         case .pi: "PI-Regler mit Ausgangsbegrenzung und Begrenzung des Integrators. R setzt den Integrator zurück. Sollwert und Ausgangsgrenzen sind einstellbar."
         case .mathError: "Ein bei fehlendem oder ungültigem Analogwert, etwa nach Division durch null. Vor dem Freigeben realer Aktionen verwenden."
         case .monitor: "Speichert Ax bei steigender En-Flanke und meldet, solange aktiviert, eine Überschreitung der erlaubten Abweichung."

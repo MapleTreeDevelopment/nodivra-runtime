@@ -1,3 +1,11 @@
+# 0.20.0
+
+- Neuer universeller Sollwertregler: fester oder verknüpfter Sollwert, Toleranz, Schrittweite, Wartezeit, Wirkungsrichtung, Startwert und Ausgangsgrenzen.
+- Freigabe und Rücksetzen über eigene Anschlüsse. Fehlende Messwerte erzeugen keine neuen Stellwerte; Neustart und Zeitlücken lösen keine Nachholserie aus.
+- Q meldet den erreichten Sollwert, AQ liefert die Stellgröße. Diagnose unterscheidet Freigabe, fehlende Eingänge, Regelung und Stellgrenze.
+- Bestehende Bausteinversionen und gespeicherte Automationen bleiben unverändert.
+- Quellcode-Veröffentlichung ohne Build auf ausdrücklichen Wunsch. Syntaxprüfung erfolgt; neue Swift- und Engine-Integrationstests sind vorbereitet, aber noch nicht ausgeführt. Vor Produktiveinsatz Build und Funktionstest nachholen.
+
 # 0.19.0
 
 - Authentifizierter dynamischer Bausteinkatalog für die Mac-App ab 0.35.9. Feste PLC-Funktionen liefern Anschlüsse, Einstellungen und Grenzen als Daten.

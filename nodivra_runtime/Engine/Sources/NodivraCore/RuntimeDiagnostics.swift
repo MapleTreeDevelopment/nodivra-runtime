@@ -62,6 +62,19 @@ extension RuntimeEngine {
             let q = signals[b.id].map { $0 ? "Ein" : "Aus" } ?? "unbekannt"
             var summary = "Ausgang: \(q)"
             if let analog = analogSignals[b.id] { summary = "Wert: \(analog)" }
+            if b.function == .setpoint {
+                if !unknown.filter({ $0.pin != 1 || b.text("setpointSource", "Fest") == "Eingang SP" }).isEmpty { summary = "Regelung wartet auf gültige Eingänge." }
+                else if inputs.first(where: { $0.pin == 2 })?.value?.bool != true { summary = "Regelung nicht freigegeben · Stellgröße bleibt erhalten." }
+                else if signals[b.id] == true { summary = "Sollwert innerhalb der Toleranz erreicht." }
+                else {
+                    let pv = inputs.first(where: { $0.pin == 0 })?.value?.number ?? 0
+                    let target = b.text("setpointSource", "Fest") == "Eingang SP" ? inputs.first(where: { $0.pin == 1 })?.value?.number ?? 0 : b.number("setpoint", 300)
+                    let direction = (target - pv) * (b.text("effect", "Erhöht den Istwert") == "Senkt den Istwert" ? -1 : 1)
+                    let output = analogSignals[b.id] ?? b.number("initial", 0)
+                    let limited = direction > 0 && output >= b.number("maximum", 100) || direction < 0 && output <= b.number("minimum", 0)
+                    summary = limited ? "Stellgrenze erreicht · Sollwert noch nicht erreicht." : "Regelung aktiv · Stellgröße wird schrittweise angepasst."
+                }
+            }
             if b.isGate || b.kind == .not {
                 if !unknown.isEmpty {
                     summary = unknown.map { "\($0.label): \($0.status == "missing" ? "Verbindung fehlt" : "Wert unbekannt")" }.joined(separator: ", ") + " – Ausgang bleibt unbekannt."

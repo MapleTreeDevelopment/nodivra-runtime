@@ -39,7 +39,7 @@ struct PLCFunctionState: Codable, Sendable {
             deadline = nil; started = nil; nextSample = nil; samples = []; bits = []; count = 0
             return (f.analogOutput ? nil : false, f.analogOutput || f.hasValueOutput ? value : nil, nil)
         }
-        if seed && !restoring { value = f == .counter ? n("startValue") : f == .ramp ? n("initial") : 0 }
+        if seed && !restoring { value = f == .counter ? n("startValue") : [.ramp, .setpoint].contains(f) ? n("initial") : 0 }
         var digitalResult: Bool?, analogResult: Double?
         switch f {
         case .valueSelect:
@@ -172,6 +172,30 @@ struct PLCFunctionState: Codable, Sendable {
             guard let en = d(0), let select = d(1) else { return (nil, nil, nil) }
             let destination = en ? n(select ? "level2" : "level1") : n("initial")
             value += max(-n("rate") * dt, min(n("rate") * dt, destination - value)); analogResult = value
+        case .setpoint:
+            // No device I/O here. AQ is consumed by the ordinary acknowledged output path.
+            guard let pv = a(0), pv.isFinite, let enabled = d(2), let reset = d(3) else {
+                nextSample = nil; return (nil, nil, nil)
+            }
+            let setpoint: Double
+            if t("setpointSource") == "Eingang SP" {
+                guard let input = a(1), input.isFinite else { nextSample = nil; return (nil, nil, nil) }
+                setpoint = input
+            } else { setpoint = n("setpoint") }
+            let error = setpoint - pv, reached = abs(error) <= n("tolerance")
+            // Start/restore never advances the regulator, even after a long downtime.
+            if seed { nextSample = nil; return (reached, value, nil) }
+            if reset { value = n("initial"); nextSample = nil; return (reached, value, nil) }
+            if !enabled { nextSample = nil; return (reached, value, nil) }
+            if nextSample == nil { nextSample = now + n("interval") }
+            if let next = nextSample, now >= next {
+                nextSample = now + n("interval") // One step only; no catch-up burst.
+                if !reached {
+                    let direction = (error > 0 ? 1.0 : -1.0) * (t("effect") == "Senkt den Istwert" ? -1 : 1)
+                    value = max(n("minimum"), min(n("maximum"), value + direction * n("step")))
+                }
+            }
+            digitalResult = reached; analogResult = value
         case .pi:
             guard let pv = a(0) else { return (nil, nil, nil) }
             let error = n("setpoint") - pv, p = n("kp") * error
