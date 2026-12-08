@@ -1,3 +1,13 @@
+# 0.21.1
+
+### Kompatibilität / Breaking Changes
+
+- Keine bestehenden Bausteinversionen, Versätze oder Verbindungen werden automatisch ersetzt. Hell/Dunkel ohne Versatz und die veröffentlichte astronomische Uhr behalten ihr Verhalten. Keine erforderliche Graph-Migration in dieser Version.
+- Korrektur: Sonnenbedingungen mit Versatz wurden bereits in Runtime 0.19.0 und 0.21.0 abgewiesen. Die Meldung „Runtime 0.1 … ohne Versatz“ stammte auch aus der lokalen App-Prüfung. Solche Entwürfe benötigen zusätzlich die korrigierte Mac-App; ein Runtime-Update allein hebt deren alte Übertragungssperre nicht auf.
+- Sonnenversätze werden über die lesende Home-Assistant-Schnittstelle test_condition ausgewertet (Administratorberechtigung erforderlich). Kein Entfernen oder stilles Ignorieren gespeicherter Offsets. Abgleich ungefähr jede Sekunde; ohne gültige Antwort bleibt der betroffene Zweig unbekannt. Andere Zweige werden nicht wegen dieses Eingangs beim Wiederanlauf blockiert. Bestehende Regeln für andere Eingänge und unbestätigte Aktionen bleiben erhalten.
+- Die Validierung liefert zusätzliche, nicht blockierende Hinweise. Bei verfügbaren neueren Bausteinversionen bleibt die gespeicherte Version ausführbar. Echte Validierungsfehler beim Wiederanlauf werden mit Ursache angezeigt und protokolliert.
+- Nur Quellcode veröffentlicht, keine Builds gestartet. Python-Transporttests und Swift-Syntaxprüfung; kompilierte Swift-Tests sowie Prüfung mit der echten HA-Installation stehen aus.
+
 # 0.21.0
 
 - Neuer Baustein Tageslicht-Schätzung: Sonnenstand aus Koordinaten und Zeit plus Bewölkung oder Wetterzustand einer vorhandenen HA-Wetterentität. Liefert einen relativen Tageslichtindex und zugeordnete Lampenhelligkeit, keinen gemessenen Lux-Wert.

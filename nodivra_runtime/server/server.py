@@ -20,7 +20,7 @@ from aiohttp import web, ClientSession, ClientTimeout, WSMsgType
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dashboards import DashboardService, DashboardError
 
-VERSION = "0.21.0"
+VERSION = "0.21.1"
 from dashboard_access import display_key, display_request
 
 def canonical(value):
@@ -71,6 +71,9 @@ class HomeAssistant:
         self.states = {}
         self.sequence = 0
         self.weather_versions = {}
+        self.sun_checked_at = {}
+        self.sun_locks = {}
+        self.sun_slots = asyncio.Semaphore(4)
         self.history = deque(maxlen=2000)
         self.connected = False
         self.services = {}
@@ -156,6 +159,7 @@ class HomeAssistant:
                 self.connected = False
                 self.ws = None
                 self.states = {}
+                self.sun_checked_at.clear()
                 for future in self.waiting.values():
                     if not future.done():
                         future.set_exception(RuntimeError("Home-Assistant-Verbindung unterbrochen"))
@@ -233,6 +237,64 @@ class HomeAssistant:
             return False
         finally:
             self.waiting.pop(identity, None)
+
+    def set_sun_state(self, key, value):
+        if self.states.get(key) != value:
+            self.sequence += 1
+            self.history.append((self.sequence, key, value))
+        if value is None:
+            self.states.pop(key, None)
+        else:
+            self.states[key] = value
+
+    def expire_sun_states(self):
+        # A delayed/rejected request must never leave yesterday's answer usable.
+        for key, checked in self.sun_checked_at.items():
+            if time.monotonic() - checked > 5:
+                self.set_sun_state(key, None)
+
+    async def refresh_sun(self, condition):
+        """Only a normalized sun condition, never a service, script or template."""
+        key, config = condition.get("key", ""), condition.get("configuration", {})
+        if not re.fullmatch(r"nodivra_sun\.(sunrise|sunset|none)_[mp][0-9]+_(sunrise|sunset|none)_[mp][0-9]+", key):
+            return
+        if not isinstance(config, dict) or config.get("condition") != "sun" or not set(config) <= {"condition", "before", "after", "before_offset", "after_offset"}:
+            return
+        if not any(k in config for k in ("before", "after")):
+            return
+        for side in ("before", "after"):
+            offset = config.get(side + "_offset", 0)
+            if side in config and config[side] not in ("sunrise", "sunset") or type(offset) not in (int, float) or not math.isfinite(offset) or abs(offset) > 86400 or int(offset) != offset:
+                return
+        async with self.sun_locks.setdefault(key, asyncio.Lock()):
+            if not self.connected or not self.ws:
+                self.set_sun_state(key, None)
+                return
+            if time.monotonic() - self.sun_checked_at.get(key, -math.inf) < 1:
+                return
+            async with self.sun_slots:
+                connection = self.ws
+                self.serial += 1
+                identity = self.serial
+                future = asyncio.get_running_loop().create_future()
+                self.waiting[identity] = future
+                value = None
+                try:
+                    # The same read-only API used by HA's condition tester.
+                    await connection.send_json({"id": identity, "type": "test_condition", "condition": config})
+                    response = await asyncio.wait_for(future, 2)
+                    result = response.get("result") or {}
+                    if response.get("success") is True and isinstance(result, dict) and type(result.get("result")) is bool and not result.get("template_errors"):
+                        value = "on" if result["result"] else "off"
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    pass  # No credentials or raw HA error payloads in logs.
+                finally:
+                    self.waiting.pop(identity, None)
+                    if self.connected and self.ws is connection:
+                        self.set_sun_state(key, value)
+                        self.sun_checked_at[key] = time.monotonic()
 
     async def refresh_weather(self, entity):
         """Refresh only a configured weather entity; unchanged reports may emit no state_changed."""
@@ -381,6 +443,8 @@ class Runtime:
         self.actions = deque()
         self.ticker = None
         self.weather_task = None
+        self.sun_task = None
+        self.sun_conditions = {}
         self.saved_at = {}
         self.recovery_task = None
         self.dashboards = DashboardService(self, path)
@@ -436,6 +500,7 @@ class Runtime:
         await self.ha.start()
         self.ticker = asyncio.create_task(self.tick())
         self.weather_task = asyncio.create_task(self.refresh_weather_loop())
+        self.sun_task = asyncio.create_task(self.refresh_sun_loop())
 
     async def close(self, app):
         self.closing = True
@@ -446,6 +511,9 @@ class Runtime:
         if self.weather_task:
             self.weather_task.cancel()
             await asyncio.gather(self.weather_task, return_exceptions=True)
+        if self.sun_task:
+            self.sun_task.cancel()
+            await asyncio.gather(self.sun_task, return_exceptions=True)
         if self.recovery_task:
             self.recovery_task.cancel()
             await asyncio.gather(self.recovery_task, return_exceptions=True)
@@ -505,6 +573,19 @@ class Runtime:
             for entity in sorted(entities):
                 await self.ha.refresh_weather(entity)
 
+    async def refresh_sun_loop(self):
+        while True:
+            conditions = {c["key"]: c for identity in self.running for c in self.sun_conditions.get(identity, [])}
+            # Remove data belonging to stopped programs, including per-key locks.
+            for key in (set(self.ha.sun_checked_at) | set(self.ha.sun_locks)) - set(conditions):
+                self.ha.set_sun_state(key, None)
+                self.ha.sun_checked_at.pop(key, None)
+                if key in self.ha.sun_locks and not self.ha.sun_locks[key].locked():
+                    self.ha.sun_locks.pop(key, None)
+            if self.ha.connected:
+                await asyncio.gather(*(self.ha.refresh_sun(c) for c in conditions.values()))
+            await asyncio.sleep(1)
+
     async def tick(self):
         while True:
             if self.recovery_task is None or self.recovery_task.done():
@@ -525,6 +606,7 @@ class Runtime:
                 if not self.ha.connected and (any(not key.startswith(("nodivra_input.",)) for key in check) or (await self.validate(record["package"]))["deviceActions"]):
                     await self.pause(identity, "Home Assistant getrennt. Wiederanlauf wartet auf aktuelle Eingänge.", interrupted=True)
                     return
+                self.ha.expire_sun_states()
                 cursor = self.cursors[identity]
                 if self.ha.history and cursor < self.ha.history[0][0] - 1:
                     await self.pause(identity, "Zu viele Eingangsänderungen. Ereignispuffer voll; bitte erneut aktivieren.")
@@ -672,7 +754,7 @@ class Runtime:
         return web.json_response({"service": "nodivra-runtime", "version": VERSION}, status=200 if ready else 503)
 
     async def status(self, request):
-        return web.json_response({"version": VERSION, "protocolVersion": 5, "maxProgramProtocol": 6, "capabilities": ["blocks.catalog.v1", "automations", "dashboards.documents.v1", "dashboards.display.v1", "dashboards.card-styles.v1", "dashboards.visual-rules.v1", "dashboards.composition.v1", "automations.update-resume.v1", "dashboards.page-branding.v1", "dashboards.weather.v1", "dashboards.designer.v2"], "serverID": self.server_id, "homeAssistantConnected": self.ha.connected, "automations": len(self.records()), "running": len(self.running), "startedAt": self.started, "restartPolicy": "per_program", "engineReady": self.engine.process is not None and self.engine.process.returncode is None})
+        return web.json_response({"version": VERSION, "protocolVersion": 5, "maxProgramProtocol": 6, "capabilities": ["conditions.sun-offset.v1", "blocks.catalog.v1", "automations", "dashboards.documents.v1", "dashboards.display.v1", "dashboards.card-styles.v1", "dashboards.visual-rules.v1", "dashboards.composition.v1", "automations.update-resume.v1", "dashboards.page-branding.v1", "dashboards.weather.v1", "dashboards.designer.v2"], "serverID": self.server_id, "homeAssistantConnected": self.ha.connected, "automations": len(self.records()), "running": len(self.running), "startedAt": self.started, "restartPolicy": "per_program", "engineReady": self.engine.process is not None and self.engine.process.returncode is None})
 
     async def list_programs(self, request):
         return web.json_response({"automations": self.records()})
@@ -817,6 +899,8 @@ class Runtime:
                     virtual.update(stored["virtual"])
                 elif automatic:
                     return problem(409, "Kein bestätigter Zustand für den automatischen Wiederanlauf vorhanden.")
+                self.sun_conditions[identity] = check.get("sunConditions") or []
+                await asyncio.gather(*(self.ha.refresh_sun(c) for c in self.sun_conditions[identity]))
                 states = self.ha.states | virtual
                 if (checkpoint or automatic) and any(states.get(key) in (None, "unknown", "unavailable") for key in check["inputs"] if key not in (check.get("optionalInputs") or [])):
                     return problem(409, "Wiederanlauf wartet auf verfügbare, aktuelle Eingänge.")
@@ -869,7 +953,11 @@ class Runtime:
                 # Missing inputs/services can recover later. Invalid checkpoints must
                 # not be discarded or silently replaced with a fresh run.
                 if response.status >= 400:
-                    error = json.loads(response.text).get("error", "Wiederanlauf wartet auf Prüfung.")
+                    detail = json.loads(response.text)
+                    issues = detail.get("issues") or []
+                    error = detail.get("error") or ("Kompatibilität prüfen: " + " · ".join(i.get("message", "") for i in issues) if issues else "Wiederanlauf wartet auf Prüfung.")
+                    if issues and record.get("error") != error:
+                        self.event(record["id"], "compatibility", error)
                     self.db.execute("UPDATE programs SET error=? WHERE id=? AND enabled=0", (error, record["id"]))
                     self.db.commit()
             except asyncio.CancelledError:

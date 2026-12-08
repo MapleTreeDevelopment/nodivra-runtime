@@ -19,6 +19,8 @@ public struct RuntimeValidation: Codable, Sendable {
     public var deviceActions: Int
     /// Weather dependencies have explicit missing-data behavior inside their block.
     public var optionalInputs: [String]? = nil
+    public var sunConditions: [RuntimeSunCondition]? = nil
+    public var notices: [RuntimeCompatibilityNotice]? = nil
     public var valid: Bool { issues.isEmpty }
 }
 public enum RuntimeCompiler {
@@ -182,8 +184,8 @@ public enum RuntimeCompiler {
             }
             if b.kind == .analogOutput, let deadband = b.options["deadband"], deadband.number?.isFinite != true || b.number("deadband", 0.1) < 0 { fail("Die Mindeständerung muss eine endliche Zahl ab null sein.", b) }
             if b.kind == .haCondition {
-                if let e = condition(b.configuration) { inputs.formUnion(e.dependencies) }
-                else { fail("Diese Bedingung oder eine ihrer Optionen wird von Runtime 0.1 noch nicht ausgewertet. Unterstützt sind Zustand, Zahlenbereich, Zeitfenster und Hell/Dunkel ohne Versatz.", b) }
+                if let e = condition(b.configuration) { if b.configuration.object?["enabled"]?.bool != false { inputs.formUnion(e.dependencies) } }
+                else { fail("Diese Bedingung enthält nicht unterstützte Optionen. Sonnenversätze benötigen eine gültige Dauer zwischen −24 und +24 Stunden; sie werden nicht ignoriert.", b) }
             }
             if b.kind == .haTrigger {
                 let c = b.configuration.object ?? [:], type = HAConfiguration.type(b.configuration, role: .haTrigger)
@@ -205,11 +207,12 @@ public enum RuntimeCompiler {
                     for (key, max) in [("hours", 23), ("minutes", 59), ("seconds", 59)] where c[key] != nil {
                         if !validPattern(c[key]!, max: max) { fail("Ungültiges Zeitmuster für \(key).", b) }
                     }
-                default: allowed = []; fail("Dieser Ereignisauslöser ist für Runtime 0.1 noch nicht verfügbar.", b)
+                default: allowed = []; fail("Dieser Ereignisauslöser wird von dieser Runtime noch nicht unterstützt.", b)
                 }
                 if !Set(c.keys).isSubset(of: allowed) { fail("Noch nicht unterstützte Auslöseroptionen: \(Set(c.keys).subtracting(allowed).sorted().joined(separator: ", ")).", b) }
                 if b.text("signalBehavior", "event") != "event" {
-                    guard let c = SignalBridge.stateCondition(b), condition(c) != nil else { fail("Verwende für ein dauerhaftes Signal einen Zustands- oder Zeitfensterbaustein.", b); continue }
+                    guard let c = SignalBridge.stateCondition(b), let expression = condition(c) else { fail("Verwende für ein dauerhaftes Signal einen gültigen Zustands-, Sonnen- oder Zeitfensterbaustein.", b); continue }
+                    inputs.formUnion(expression.dependencies)
                 }
                 if !(0.1...10).contains(b.number("signalDuration", 0.5)) { fail("Die Ereignisimpulsdauer muss zwischen 0,1 und 10 Sekunden liegen.", b) }
             }
@@ -236,7 +239,11 @@ public enum RuntimeCompiler {
             else { key = nil }
             if let key { if ownership[key] != nil { fail("Mehrere Folgeausgänge steuern dasselbe Ziel. Fasse die Signale zunächst mit ODER zusammen; Zielprioritäten folgen in einer späteren Version.", b) }; ownership[key] = b.id }
         }
-        return .init(issues: issues, inputs: inputs.union(weatherInputs).sorted(), deviceActions: actions, optionalInputs: weatherInputs.isEmpty ? nil : weatherInputs.subtracting(inputs).sorted())
+        let sun = RuntimeSunCondition.inGraph(g)
+        let optional = weatherInputs.subtracting(inputs).union(sun.map(\.key))
+        return .init(issues: issues, inputs: inputs.union(weatherInputs).sorted(), deviceActions: actions,
+                     optionalInputs: optional.isEmpty ? nil : optional.sorted(), sunConditions: sun.isEmpty ? nil : sun,
+                     notices: RuntimeCompatibilityNotice.inGraph(g))
     }
     static func ordered(_ g: AutomationGraph) -> [Block] {
         var left = g.blocks, done = Set<UUID>(), result: [Block] = []
@@ -248,7 +255,24 @@ public enum RuntimeCompiler {
     public static func virtualInput(_ b: Block) -> String { (b.kind.isPLCInput ? "nodivra_input." : "nodivra_button.") + b.id.uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
     static func validEntity(_ s: String) -> Bool { s.range(of: "^[a-z_]+\\.[a-z0-9_]+$", options: .regularExpression) != nil }
     static func condition(_ c: ConfigValue) -> BooleanExpression? {
+        if let values = c.array {
+            let expressions = values.compactMap(condition)
+            guard expressions.count == values.count else { return nil }
+            return expressions.reduce(.constant(true)) { .and($0, $1) }
+        }
         var d = c.object ?? [:]; d.removeValue(forKey: "alias"); d.removeValue(forKey: "enabled")
+        if let sun = RuntimeSunCondition(configuration: .object(d)) {
+            if let state = sun.legacyHorizonState { return .matches("sun.sun", state) }
+            return .matches(sun.key, "on")
+        }
+        let type = d["condition"]?.string ?? ["and", "or", "not"].first { d[$0] != nil } ?? ""
+        if ["and", "or", "not"].contains(type), Set(d.keys).isSubset(of: ["condition", "conditions", type]), let values = (d["conditions"] ?? d[type])?.array {
+            let expressions = values.compactMap(condition)
+            guard expressions.count == values.count else { return nil }
+            if type == "or" { return expressions.reduce(.constant(false)) { .or($0, $1) } }
+            if type == "not" { return expressions.reduce(.constant(true)) { .and($0, .not($1)) } }
+            return expressions.reduce(.constant(true)) { .and($0, $1) }
+        }
         return SignalBridge.expression(.object(d))
     }
     static func service(_ c: ConfigValue) -> String { (c.object?["action"] ?? c.object?["service"])?.string ?? "" }

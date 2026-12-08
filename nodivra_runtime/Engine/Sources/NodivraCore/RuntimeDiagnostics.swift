@@ -100,6 +100,11 @@ extension RuntimeEngine {
                 if states[key] == nil && !b.virtualPLC { summary = "Kein Zustand für diese Entität vorhanden." }
                 else if signals[b.id] == nil && analogSignals[b.id] == nil { summary = "Entitätswert unbekannt, nicht verfügbar oder nicht auswertbar." }
             }
+            if !RuntimeSunCondition.inBlock(b).isEmpty {
+                summary = signals[b.id] == nil
+                    ? "Sonnenbedingung wartet auf eine aktuelle Antwort von Home Assistant. Administratorzugriff prüfen. Dieser Zweig bleibt unbekannt."
+                    : "Home Assistant wertet den gespeicherten Sonnenversatz aus. Ausgang: \(q)."
+            }
             var timer = timerDiagnostics[b.id]
             if timer?.phase == "running", let end = diagnosticDeadline(b) {
                 timer?.remaining = max(0, end - time)

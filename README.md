@@ -1,6 +1,8 @@
-# Nodivra Runtime 0.21.0 und Nodivra Dashboards 0.6.1
+# Nodivra Runtime 0.21.1 und Nodivra Dashboards 0.6.1
 
-Neu in 0.21.0: **Tageslicht-Schätzung** kombiniert Standort, Sonnenstand und eine Home-Assistant-Wetterentität. Drei einstellbare Zuordnungspunkte liefern Lampenhelligkeit in Prozent. [Einrichtung, Datenalter und Grenzen](docs/DAYLIGHT-ESTIMATE.md). Quellcode-Veröffentlichung ohne Build; Swift-Funktionstests sind vorbereitet, noch nicht ausgeführt.
+Neu in 0.21.1: **Sonnenversätze und Kompatibilitätshinweise.** Gespeicherte Zeitversätze bleiben erhalten und werden lesend von Home Assistant ausgewertet. Alte Bausteinversionen und Verbindungen werden nicht automatisch umgestellt. [Kompatibilität, Grenzen und Prüfstand](docs/RUNTIME-COMPATIBILITY.md).
+
+Seit 0.21.0: **Tageslicht-Schätzung** kombiniert Standort, Sonnenstand und eine Home-Assistant-Wetterentität. Drei einstellbare Zuordnungspunkte liefern Lampenhelligkeit in Prozent. [Einrichtung, Datenalter und Grenzen](docs/DAYLIGHT-ESTIMATE.md). Quellcode-Veröffentlichung ohne Build; Swift-Funktionstests sind vorbereitet, noch nicht ausgeführt.
 
 Der Sollwertregler bietet ab 0.20.1 eine auswählbare Regelrichtung: nur erhöhen, nur reduzieren oder beide Richtungen. [Konfiguration und Kompatibilität](docs/SETPOINT-REGULATOR.md). Diese Quellcodefassung wurde auf Nutzerwunsch ohne Build veröffentlicht; die neuen ausführbaren Tests stehen noch aus.
 
@@ -35,7 +37,7 @@ Mac-App 0.30.0 entfernt die Geräteverwaltung und den direkten Modbus-Eingang. N
 
 **Nodivra Dashboards** ist eine zusätzliche Home-Assistant-App mit eigenem Webdienst und Seitenleisteneintrag. Die gemeinsame Runtime speichert weiterhin alle Entwürfe, veröffentlichten Dashboards und Versionen und übernimmt Geräteaktionen. Ein Update des Webdienstes benötigt keinen Neustart der Automationsengine. Dashboards werden ausschließlich über Nodivra Dashboards geöffnet; die Runtime-Oberfläche verwaltet Automationen und Einstellungen.
 
-Nach einer vollständigen HA-Sicherung die Runtime auf 0.21.0 aktualisieren und aus dieser Repositoryquelle **Nodivra Dashboards 0.6.1** installieren. In der Mac-App **Nodivra → Runtime → Dashboard-Webdienst → Verbinden** werden interner Hostname, Serverkennung und ein begrenzter Verbindungsschlüssel automatisch eingerichtet. Anschließend in Home Assistant auf der Info-Seite von **Nodivra Dashboards** die Option **In Seitenleiste anzeigen** einschalten. Die gemeinsame Runtime besitzt den getrennten Eintrag **Nodivra Automationen**. Vorhandene Wiederanlaufregeln bleiben gültig; pausierte Automationen werden nicht aktiviert.
+Nach einer vollständigen HA-Sicherung die Runtime auf 0.21.1 aktualisieren und aus dieser Repositoryquelle **Nodivra Dashboards 0.6.1** installieren. In der Mac-App **Nodivra → Runtime → Dashboard-Webdienst → Verbinden** werden interner Hostname, Serverkennung und ein begrenzter Verbindungsschlüssel automatisch eingerichtet. Anschließend in Home Assistant auf der Info-Seite von **Nodivra Dashboards** die Option **In Seitenleiste anzeigen** einschalten. Die gemeinsame Runtime besitzt den getrennten Eintrag **Nodivra Automationen**. Vorhandene Wiederanlaufregeln bleiben gültig; pausierte Automationen werden nicht aktiviert.
 
 Der zusätzliche Dienst hat standardmäßig keinen freigegebenen LAN-Port, keine eigene Automationsengine und keine Supervisor-Verwaltungsrechte. Zugriff erfolgt über HA Ingress mit einem Administratorkonto; optional ist eine eigene Browser-Seite für gekoppelte Browser verfügbar. Der Browser erhält keine Runtime-Zugangsschlüssel. Vorhandene Dashboard-Daten müssen weder kopiert noch erneut veröffentlicht werden.
 
