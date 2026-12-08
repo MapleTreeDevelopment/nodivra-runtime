@@ -76,7 +76,8 @@ extension RuntimeEngine {
                     let direction = (target - pv) * (b.text("effect", "Erhöht den Istwert") == "Senkt den Istwert" ? -1 : 1)
                     let output = analogSignals[b.id] ?? b.number("initial", 0)
                     let limited = direction > 0 && output >= b.number("maximum", 100) || direction < 0 && output <= b.number("minimum", 0)
-                    summary = limited ? "Stellgrenze erreicht · Sollwert noch nicht erreicht." : "Regelung aktiv · Stellgröße wird schrittweise angepasst."
+                    if !b.setpointDirection.allows(direction) { summary = "Regelung hält die Stellgröße · Gegenrichtung ist gesperrt." }
+                    else { summary = limited ? "Stellgrenze erreicht · Sollwert noch nicht erreicht." : "Regelung aktiv · Stellgröße wird schrittweise angepasst." }
                 }
             }
             if b.isGate || b.kind == .not {

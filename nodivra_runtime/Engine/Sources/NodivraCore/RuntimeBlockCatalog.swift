@@ -75,10 +75,10 @@ public struct RuntimeBlockCatalog: Codable, Sendable {
     }
     /// Fixed-port functions use the generic inspector. Variable-port legacy editors remain native.
     /// Keep released definitions and implementations immutable; add a new version for semantic changes.
-    public static let local = RuntimeBlockCatalog(definitions: PLCFunction.allCases.compactMap { function in
-        guard ![.valueSelect, .nand, .nor, .andEdge, .nandEdge].contains(function) else { return nil }
+    public static let local = RuntimeBlockCatalog(definitions: PLCFunction.allCases.flatMap { function -> [RuntimeBlockDefinition] in
+        guard ![.valueSelect, .nand, .nor, .andEdge, .nandEdge].contains(function) else { return [] }
         let block = function.descriptor.makeBlock()
-        return RuntimeBlockDefinition(id: "plc." + function.rawValue, version: 1, function: function.rawValue,
+        let definition = RuntimeBlockDefinition(id: "plc." + function.rawValue, version: function == .setpoint ? 2 : 1, function: function.rawValue,
             title: function.title, category: function.category, summary: function.summary, icon: "function",
             inputs: function.pins.enumerated().map { index, port in
                 .init(label: port.0, type: port.1, unconnected: block.unusedDigitalInput(index).map(ConfigValue.bool))
@@ -87,6 +87,13 @@ public struct RuntimeBlockCatalog: Codable, Sendable {
                 .init(key: parameter.key, label: parameter.label, kind: parameter.range != nil ? .number : parameter.choices.isEmpty ? .text : .choice,
                       initial: parameter.initial, minimum: parameter.range?.lowerBound, maximum: parameter.range?.upperBound, choices: parameter.choices)
             })
+        if function == .setpoint {
+            // v1 is public and stored in saved graphs: retain its exact fields and defaults.
+            var legacy = definition; legacy.version = 1
+            legacy.fields.removeAll { $0.key == "direction" }
+            return [legacy, definition]
+        }
+        return [definition]
     })
 }
 public extension Block {

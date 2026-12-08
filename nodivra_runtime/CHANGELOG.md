@@ -1,3 +1,10 @@
+# 0.20.1
+
+- Sollwertregler: Regelrichtung als „Nur erhöhen“, „Nur reduzieren“ oder „Beide Richtungen“ auswählbar. Die Begrenzung gilt für die Stellgröße; ein ausdrückliches Rücksetzen bleibt möglich.
+- Gesperrte Gegenrichtung hält den Ausgang und erscheint als Diagnosehinweis. Toleranz, Wartezeit und Ausgangsgrenzen bleiben wirksam.
+- Katalogversion 2 ergänzt die Auswahl. Version 1 bleibt unverändert verfügbar und behält die bisherige Regelung in beide Richtungen.
+- Quellcode-Veröffentlichung ohne Build. Syntax und Übersetzungsdateien geprüft; neue Funktions-, Kompatibilitäts- und Engine-Tests vorbereitet, aber auf Wunsch noch nicht ausgeführt.
+
 # 0.20.0
 
 - Neuer universeller Sollwertregler: fester oder verknüpfter Sollwert, Toleranz, Schrittweite, Wartezeit, Wirkungsrichtung, Startwert und Ausgangsgrenzen.

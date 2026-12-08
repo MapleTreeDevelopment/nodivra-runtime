@@ -192,7 +192,9 @@ struct PLCFunctionState: Codable, Sendable {
                 nextSample = now + n("interval") // One step only; no catch-up burst.
                 if !reached {
                     let direction = (error > 0 ? 1.0 : -1.0) * (t("effect") == "Senkt den Istwert" ? -1 : 1)
-                    value = max(n("minimum"), min(n("maximum"), value + direction * n("step")))
+                    if b.setpointDirection.allows(direction) {
+                        value = max(n("minimum"), min(n("maximum"), value + direction * n("step")))
+                    }
                 }
             }
             digitalResult = reached; analogResult = value

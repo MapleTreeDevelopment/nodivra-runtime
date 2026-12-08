@@ -35,6 +35,7 @@ class SetpointRegulatorTests(unittest.TestCase):
         return result
 
     def load(self, **options):
+        self.now = 0.0
         def block(kind, entity='', **config):
             return dict(id=str(uuid.uuid4()).upper(), kind=kind, title=kind, entityID=entity,
                         x=0, y=0, options=config)
@@ -95,10 +96,36 @@ class SetpointRegulatorTests(unittest.TestCase):
 
     def test_catalog_includes_versioned_regulator_and_invalid_bounds_are_rejected(self):
         catalog = self.call('catalog')
-        definition = next(x for x in catalog['definitions'] if x['id'] == 'plc.setpoint')
-        self.assertEqual(definition['version'], 1)
+        versions = [x for x in catalog['definitions'] if x['id'] == 'plc.setpoint']
+        self.assertEqual(sorted(x['version'] for x in versions), [1, 2])
+        definition = next(x for x in versions if x['version'] == 2)
+        old = next(x for x in versions if x['version'] == 1)
+        self.assertNotIn('direction', [x['key'] for x in old['fields']])
+        direction = next(x for x in definition['fields'] if x['key'] == 'direction')
+        self.assertEqual(direction['initial'], 'Beide Richtungen')
         self.assertEqual([x['type'] for x in definition['outputs']], ['digital', 'analog'])
         self.load()
         self.package['graph']['blocks'][2]['options']['initial'] = 101
         result = self.call('validate', package=self.package)
         self.assertTrue(result['issues'])
+
+    def test_direction_limits_real_output_commands_and_respects_effect(self):
+        for mode in ('Beide Richtungen', 'Nur erhöhen', 'Nur reduzieren'):
+            for effect in ('Erhöht den Istwert', 'Senkt den Istwert'):
+                with self.subTest(mode=mode, effect=effect):
+                    self.load(direction=mode, effect=effect, initial=50)
+                    self.step(seconds=0.1)
+                    level = 50
+                    for lux in (100, 500):
+                        change = (5 if lux < 300 else -5) * (1 if effect == 'Erhöht den Istwert' else -1)
+                        allowed = mode == 'Beide Richtungen' or mode == 'Nur erhöhen' and change > 0 or mode == 'Nur reduzieren' and change < 0
+                        result = self.step(lux=lux)
+                        if allowed:
+                            level += change
+                            self.assertEqual(len(result['commands']), 1)
+                            self.assertEqual(result['commands'][0]['configuration']['data']['brightness_pct'], level)
+                        else:
+                            self.assertEqual(result['commands'], [])
+                            self.assertIn('Gegenrichtung', result['diagnostics'][self.regulator]['summary'])
+                        self.assertEqual(result['analogSignals'][self.regulator], level)
+                    self.assertEqual(self.step(lux=300)['commands'], [])

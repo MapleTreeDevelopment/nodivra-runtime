@@ -9,6 +9,20 @@ public struct PLCParameter: Sendable {
     public init(_ key: String, _ label: String, _ value: Double, _ range: ClosedRange<Double> = -1e9...1e9) { self.key = key; self.label = label; initial = .number(value); choices = []; self.range = range }
     public init(_ key: String, _ label: String, _ value: String, _ choices: [String] = []) { self.key = key; self.label = label; initial = .string(value); self.choices = choices; range = nil }
 }
+/// Direction constrains changes to the actuator output, after applying its physical effect.
+public enum SetpointControlDirection: String, CaseIterable, Sendable {
+    case both = "Beide Richtungen"
+    case increase = "Nur erhöhen"
+    case decrease = "Nur reduzieren"
+    public func allows(_ change: Double) -> Bool {
+        switch self {
+        case .both: return true
+        case .increase: return change >= 0
+        case .decrease: return change <= 0
+        }
+    }
+}
+
 public enum PLCFunction: String, Codable, CaseIterable, Sendable {
     case valueSelect
     case nand, nor, andEdge, nandEdge, edge, onOffDelay, retentiveOnDelay, wipingRelay, delayedPulse, clockPulse, randomDelay, staircase, comfort
@@ -91,7 +105,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .shiftRegister: [.init("length", "Registerlänge", 8, 1...32), .init("tap", "Ausgangsbit", 1, 1...32)]
         case .multiplexer: (1...4).map { .init("value\($0)", "Wert \($0)", Double($0 * 25)) }
         case .ramp: [.init("level1", "Stufe 1", 25), .init("level2", "Stufe 2", 75), .init("rate", "Änderung je Sekunde", 10, 0.001...1e9), .init("initial", "Startwert", 0)]
-        case .setpoint: [.init("setpointSource", "Sollwertquelle", "Fest", ["Fest", "Eingang SP"]), .init("setpoint", "Sollwert", 300), .init("tolerance", "Toleranz ±", 10, 0...1e9), .init("step", "Schrittweite der Stellgröße", 2, 0.001...1e9), .init("interval", "Wartezeit zwischen Schritten · s", 5, 2...3600), .init("minimum", "Ausgang Minimum", 0), .init("maximum", "Ausgang Maximum", 100), .init("initial", "Startwert der Stellgröße", 0), .init("effect", "Höhere Stellgröße", "Erhöht den Istwert", ["Erhöht den Istwert", "Senkt den Istwert"])]
+        case .setpoint: [.init("direction", "Regelrichtung", SetpointControlDirection.both.rawValue, SetpointControlDirection.allCases.map(\.rawValue)), .init("setpointSource", "Sollwertquelle", "Fest", ["Fest", "Eingang SP"]), .init("setpoint", "Sollwert", 300), .init("tolerance", "Toleranz ±", 10, 0...1e9), .init("step", "Schrittweite der Stellgröße", 2, 0.001...1e9), .init("interval", "Wartezeit zwischen Schritten · s", 5, 2...3600), .init("minimum", "Ausgang Minimum", 0), .init("maximum", "Ausgang Maximum", 100), .init("initial", "Startwert der Stellgröße", 0), .init("effect", "Höhere Stellgröße", "Erhöht den Istwert", ["Erhöht den Istwert", "Senkt den Istwert"])]
         case .pi: [.init("setpoint", "Sollwert", 20), .init("kp", "Verstärkung Kp", 1), .init("ti", "Nachstellzeit Ti · s", 60, 0.1...86400), .init("minimum", "Ausgang Minimum", 0), .init("maximum", "Ausgang Maximum", 100)]
         case .pwm: [.init("period", "Periode · s", 10, 0.2...86400), .init("minimum", "Eingang bei 0 %", 0), .init("maximum", "Eingang bei 100 %", 100)]
         case .math: [.init("operation", "Rechenart", "+", ["+", "−", "×", "÷"])]
@@ -137,6 +151,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
     public var descriptor: BlockDescriptor { .init(id: "plc." + rawValue, title: title, category: category, kind: .function, summary: summary, defaults: .object(Dictionary(uniqueKeysWithValues: [("function", ConfigValue.string(rawValue))] + parameters.map { ($0.key, $0.initial) })), requiredPaths: []) }
 }
 public extension Block {
+    var setpointDirection: SetpointControlDirection { SetpointControlDirection(rawValue: text("direction", SetpointControlDirection.both.rawValue)) ?? .both }
     var function: PLCFunction? { kind == .function ? PLCFunction(rawValue: text("function")) : nil }
     var isGate: Bool { [.and, .or, .xor].contains(kind) || function.map { [.nand, .nor, .andEdge, .nandEdge].contains($0) } == true }
     var inputCount: Int {
