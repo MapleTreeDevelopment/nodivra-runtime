@@ -1,3 +1,11 @@
+# 0.21.0
+
+- Neuer Baustein Tageslicht-Schätzung: Sonnenstand aus Koordinaten und Zeit plus Bewölkung oder Wetterzustand einer vorhandenen HA-Wetterentität. Liefert einen relativen Tageslichtindex und zugeordnete Lampenhelligkeit, keinen gemessenen Lux-Wert.
+- Drei einstellbare Zuordnungspunkte, Änderungsgrenze und Intervall. Q zeigt aktuelle Wetterdaten, AQ liefert Lampenprozent. Freigabe, Datenlücken und Wiederanlauf warten vor der nächsten Ausgabe ein volles Intervall.
+- Wetteralter wird anhand der HA-Zeitstempel geprüft. Fehlende/veraltete Daten pausieren die Ausgabe oder verwenden ausdrücklich nur den Sonnenstand. Verwendete Wetterentitäten werden zusätzlich gezielt lesend abgeglichen; keine neue Wetter-Cloud-Anbindung.
+- Bestehende Katalogdefinitionen, Graphen und Verbindungen bleiben erhalten. Nur die neuen Wetterabhängigkeiten sind beim Wiederanlauf optional; anderweitig benötigte Eingänge bleiben erforderlich.
+- Veröffentlichung des Quellcodes ohne App-, Engine-, Container- oder CI-Build. Acht Python-Transporttests und Syntaxprüfungen bestanden. Swift-Funktionstests vorbereitet; Ausführung und UI-Prüfung stehen aus.
+
 # 0.20.1
 
 - Sollwertregler: Regelrichtung als „Nur erhöhen“, „Nur reduzieren“ oder „Beide Richtungen“ auswählbar. Die Begrenzung gilt für die Stellgröße; ein ausdrückliches Rücksetzen bleibt möglich.

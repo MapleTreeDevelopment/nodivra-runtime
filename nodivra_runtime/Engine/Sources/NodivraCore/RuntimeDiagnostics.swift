@@ -36,6 +36,7 @@ public struct RuntimeBlockDiagnostic: Codable, Equatable, Sendable {
     public var summary: String
     public var inputs: [RuntimeInputDiagnostic]
     public var timer: RuntimeTimerDiagnostic?
+    public var daylight: DaylightEstimate? = nil
 }
 
 extension RuntimeEngine {
@@ -105,7 +106,11 @@ extension RuntimeEngine {
                 if let total = timer?.captured { timer?.elapsed = max(0, total - max(0, end - time)) }
             }
             if let timer { summary = timer.reason }
-            return (b.id.uuidString, .init(summary: summary, inputs: inputs, timer: timer))
+            let daylight = b.function == .daylightEstimate ? (functions[b.id]?.daylightReading ?? DaylightEstimate.evaluate(b, states: states, date: date)) : nil
+            if let daylight {
+                summary = inputs.first?.value?.bool == true ? daylight.summary : "Tageslicht-Schätzung nicht freigegeben · keine Ausgabe."
+            }
+            return (b.id.uuidString, .init(summary: summary, inputs: inputs, timer: timer, daylight: daylight))
         })
     }
 

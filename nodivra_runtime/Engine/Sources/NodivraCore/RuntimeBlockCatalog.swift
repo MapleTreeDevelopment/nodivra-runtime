@@ -79,12 +79,12 @@ public struct RuntimeBlockCatalog: Codable, Sendable {
         guard ![.valueSelect, .nand, .nor, .andEdge, .nandEdge].contains(function) else { return [] }
         let block = function.descriptor.makeBlock()
         let definition = RuntimeBlockDefinition(id: "plc." + function.rawValue, version: function == .setpoint ? 2 : 1, function: function.rawValue,
-            title: function.title, category: function.category, summary: function.summary, icon: "function",
+            title: function.title, category: function.category, summary: function.summary, icon: function == .daylightEstimate ? "sun.haze" : "function",
             inputs: function.pins.enumerated().map { index, port in
                 .init(label: port.0, type: port.1, unconnected: block.unusedDigitalInput(index).map(ConfigValue.bool))
             }, outputs: (0..<block.outputCount).map { .init(label: block.outputLabel($0), type: block.outputType($0)) },
             fields: function.parameters.map { parameter in
-                .init(key: parameter.key, label: parameter.label, kind: parameter.range != nil ? .number : parameter.choices.isEmpty ? .text : .choice,
+                .init(key: parameter.key, label: parameter.label, kind: function == .daylightEstimate && parameter.key == "weatherEntity" ? .entity : parameter.range != nil ? .number : parameter.choices.isEmpty ? .text : .choice,
                       initial: parameter.initial, minimum: parameter.range?.lowerBound, maximum: parameter.range?.upperBound, choices: parameter.choices)
             })
         if function == .setpoint {

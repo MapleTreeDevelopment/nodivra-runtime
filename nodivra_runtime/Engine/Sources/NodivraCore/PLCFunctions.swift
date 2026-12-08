@@ -24,12 +24,13 @@ public enum SetpointControlDirection: String, CaseIterable, Sendable {
 }
 
 public enum PLCFunction: String, Codable, CaseIterable, Sendable {
-    case valueSelect
+    case valueSelect, daylightEstimate
     case nand, nor, andEdge, nandEdge, edge, onOffDelay, retentiveOnDelay, wipingRelay, delayedPulse, clockPulse, randomDelay, staircase, comfort
     case yearClock, astroClock, stopwatch, counter, hours, frequency, firstCycle
     case threshold, differenceThreshold, comparator, monitor, amplifier, impulseRelay, shiftRegister, multiplexer, ramp, pi, setpoint, pwm, math, mathError, filter, minMax, average, toInteger, toFloat, debounce, limit
     public var title: String {
         switch self {
+        case .daylightEstimate: "Tageslicht-Schätzung"
         case .valueSelect: "Wertauswahl"
         case .nand: "NAND"; case .nor: "NOR"; case .andEdge: "UND mit Flankenauswertung"; case .nandEdge: "NAND mit Flankenauswertung"; case .edge: "Flankenimpuls"
         case .onOffDelay: "Ein-/Ausschaltverzögerung"; case .retentiveOnDelay: "Speichernde Einschaltverzögerung"; case .wipingRelay: "Wischrelais"; case .delayedPulse: "Flankengetriggertes Wischrelais"
@@ -49,12 +50,13 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         case .yearClock, .astroClock: "Schaltuhren"
         case .counter, .hours, .frequency: "Zähler"
         case .impulseRelay, .shiftRegister, .firstCycle: "Speicher & Relais"
-        case .ramp, .pi, .setpoint, .pwm: "Regelung"
+        case .daylightEstimate, .ramp, .pi, .setpoint, .pwm: "Regelung"
         default: "Analogfunktionen"
         }
     }
     public var pins: [(String, SignalType)] {
         switch self {
+        case .daylightEstimate: [("En · Freigabe", .digital)]
         case .valueSelect: (1...4).map { ("I\($0)", .digital) }
         case .nand, .nor, .andEdge, .nandEdge: (1...5).map { ("I\($0)", .digital) }
         case .yearClock, .astroClock, .firstCycle: []
@@ -78,12 +80,13 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
         }
     }
     public var analogOutput: Bool { [.valueSelect, .stopwatch, .amplifier, .multiplexer, .ramp, .pi, .math, .filter, .minMax, .average, .toInteger, .toFloat, .limit].contains(self) }
-    public var hasValueOutput: Bool { [.counter, .hours, .frequency, .setpoint].contains(self) }
+    public var hasValueOutput: Bool { [.counter, .hours, .frequency, .setpoint, .daylightEstimate].contains(self) }
     public var parameters: [PLCParameter] {
         let on = PLCParameter("onTime", "Einschaltzeit · s", 5, 0.1...86400), off = PLCParameter("offTime", "Ausschaltzeit · s", 5, 0.1...86400)
         let duration = PLCParameter("duration", "Dauer · s", 5, 0.1...86400)
         let limits = [PLCParameter("on", "Einschaltschwelle", 20), PLCParameter("off", "Ausschaltschwelle", 18)]
         return switch self {
+        case .daylightEstimate: DaylightEstimate.parameters
         case .valueSelect: [.init("valueUnit", "Werte als", "duration", ["duration", "number", "integer", "boolean", "text", "list", "object"]), .init("defaultValue", "Standardwert", 300)] + (1...8).map { .init("value\($0)", "Wert I\($0)", 120) }
         case .nand, .nor, .andEdge, .nandEdge, .firstCycle: []
         case .edge: [.init("edge", "Flanke", "Steigend", ["Steigend", "Fallend", "Beide"])]
@@ -120,6 +123,7 @@ public enum PLCFunction: String, Codable, CaseIterable, Sendable {
     }
     public var summary: String {
         switch self {
+        case .daylightEstimate: "Schätzt Tageslicht aus Standort, Sonnenstand und Wetter. Ordnet Dunkel, Mittel und Hell einer Lampenhelligkeit zu. AQ liefert Prozent, Q meldet aktuelle Wetterdaten. Kein Lux-Messwert. Ohne En-Verbindung freigegeben."
         case .counter: "Zählt steigende Flanken. Dir = Ein zählt abwärts. R setzt auf den Startwert. Q folgt den Schwellen, AQ liefert den Zählwert."
         case .hours: "Summiert die Einschaltzeit. Q meldet das Wartungsintervall; AQ zeigt Stunden. R setzt zurück."
         case .firstCycle: "Ein für genau den ersten Zyklus nach dem bewussten Start eines Programms. Kann angeschlossene Aktionen beim Start auslösen. Nach Runtime-Neustart bleiben Programme zunächst pausiert."
@@ -167,10 +171,11 @@ public extension Block {
     func inputType(_ pin: Int) -> SignalType { if let definition = runtimeDefinition { return definition.inputs.indices.contains(pin) ? definition.inputs[pin].type : .digital }; if hasActionParameters && pin > 0 && pin <= actionParameters.count { return actionParameters[pin - 1].type }; if variableDuration && pin == 2 { return .analog }; if let f = function { return f.pins.indices.contains(pin) ? f.pins[pin].1 : .digital }; return kind.inputType }
     var outputCount: Int { if let definition = runtimeDefinition { return min(8, definition.outputs.count) }; return isGate || kind == .not ? 5 : function?.hasValueOutput == true ? 2 : kind.hasOutput ? 1 : 0 }
     func outputType(_ pin: Int) -> SignalType { if let definition = runtimeDefinition { return definition.outputs.indices.contains(pin) ? definition.outputs[pin].type : .digital }; return function?.hasValueOutput == true && pin == 1 ? .analog : outputType }
-    func outputLabel(_ pin: Int) -> String { if let definition = runtimeDefinition { return definition.outputs.indices.contains(pin) ? definition.outputs[pin].label : "Q" }; return function?.hasValueOutput == true && pin == 1 ? "AQ · Zahlenwert" : isGate || kind == .not ? "Q · Abgang \(pin + 1)" : outputType == .analog ? "AQ" : "Q" }
+    func outputLabel(_ pin: Int) -> String { if function == .daylightEstimate && runtimeDefinition == nil { return pin == 1 ? "AQ · Lampenhelligkeit %" : "Q · Wetter aktuell" }; if let definition = runtimeDefinition { return definition.outputs.indices.contains(pin) ? definition.outputs[pin].label : "Q" }; return function?.hasValueOutput == true && pin == 1 ? "AQ · Zahlenwert" : isGate || kind == .not ? "Q · Abgang \(pin + 1)" : outputType == .analog ? "AQ" : "Q" }
     func unusedDigitalInput(_ pin: Int) -> Bool? {
         if let definition = runtimeDefinition { return definition.inputs.indices.contains(pin) ? definition.inputs[pin].unconnected?.bool : nil }
         if isGate { return kind == .and || function == .nand || function == .andEdge || function == .nandEdge }
+        if function == .daylightEstimate { return true }
         if function == .valueSelect { return false }
         if kind == .latch || hasTimerReset && pin == 1 { return false }
         if let f = function { return f.pins.indices.contains(pin) && f.pins[pin].1 == .digital ? ([.monitor, .pwm, .multiplexer].contains(f) && pin == (f == .multiplexer ? 0 : 1)) : nil }

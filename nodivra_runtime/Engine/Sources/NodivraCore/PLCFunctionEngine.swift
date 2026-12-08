@@ -14,7 +14,12 @@ struct PLCFunctionState: Codable, Sendable {
     var count = 0
     var nextSample: Double?
     var random: UInt64 = 0
-    mutating func evaluate(_ b: Block, digital: [Bool?], analog: [Double?], now: Double, date: Date, calendar: Calendar, seed: Bool, restoring: Bool = false) -> (Bool?, Double?, Double?) {
+    var daylightNeedsInitialSample: Bool?
+    var daylightPublishedAt: Double?
+    var daylightReading: DaylightEstimate?
+    var daylightDate: Date?
+    var daylightWeather: [String: String]?
+    mutating func evaluate(_ b: Block, digital: [Bool?], analog: [Double?], now: Double, date: Date, calendar: Calendar, seed: Bool, restoring: Bool = false, states: [String: String] = [:]) -> (Bool?, Double?, Double?) {
         guard let f = b.function else { return (nil, nil, nil) }
         let dt = seed ? 0 : max(0, now - lastTime)
         let previousInputs = previous
@@ -42,6 +47,28 @@ struct PLCFunctionState: Codable, Sendable {
         if seed && !restoring { value = f == .counter ? n("startValue") : [.ramp, .setpoint].contains(f) ? n("initial") : 0 }
         var digitalResult: Bool?, analogResult: Double?
         switch f {
+        case .daylightEstimate:
+            daylightPublishedAt = nil
+            if seed { daylightNeedsInitialSample = true }
+            guard let enabled = d(0) else { nextSample = nil; daylightNeedsInitialSample = true; return (nil, nil, nil) }
+            guard enabled else { nextSample = nil; daylightNeedsInitialSample = true; return (false, nil, nil) }
+            let entity = b.text("weatherEntity")
+            let weather = Dictionary(uniqueKeysWithValues: [entity, entity + "#cloud_coverage", entity + "#" + DaylightEstimate.reportedAttribute].compactMap { key in states[key].map { (key, $0) } })
+            let age = daylightDate.map { date.timeIntervalSince($0) } ?? .infinity
+            if seed || daylightReading == nil || age < 0 || age >= 1 || daylightWeather != weather {
+                daylightReading = DaylightEstimate.evaluate(b, states: states, date: date)
+                daylightDate = date; daylightWeather = weather
+            }
+            guard let estimate = daylightReading else { return (false, nil, nil) }
+            guard let targetBrightness = estimate.targetBrightness else { nextSample = nil; daylightNeedsInitialSample = true; return (false, nil, nil) }
+            // No startup action, replay or catch-up burst, including checkpoint recovery.
+            if seed || nextSample == nil { nextSample = now + n("interval") }
+            if !seed, let next = nextSample, now >= next {
+                if daylightNeedsInitialSample != false { daylightPublishedAt = now; daylightNeedsInitialSample = false }
+                value += max(-n("step"), min(n("step"), targetBrightness - value))
+                value = max(0, min(100, value)); nextSample = now + n("interval")
+            }
+            digitalResult = estimate.weatherCurrent; analogResult = value
         case .valueSelect:
             // Resolve in pin order. An unknown higher-priority input must not
             // accidentally select a lower-priority value or the fallback.

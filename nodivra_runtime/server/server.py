@@ -14,12 +14,13 @@ import sys
 import time
 import uuid
 from collections import deque
+from datetime import datetime
 from aiohttp import web, ClientSession, ClientTimeout, WSMsgType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dashboards import DashboardService, DashboardError
 
-VERSION = "0.20.1"
+VERSION = "0.21.0"
 from dashboard_access import display_key, display_request
 
 def canonical(value):
@@ -69,6 +70,7 @@ class HomeAssistant:
         self.on_disconnect = on_disconnect
         self.states = {}
         self.sequence = 0
+        self.weather_versions = {}
         self.history = deque(maxlen=2000)
         self.connected = False
         self.services = {}
@@ -172,12 +174,33 @@ class HomeAssistant:
             for name, attribute in state.get("attributes", {}).items():
                 if isinstance(attribute, (str, int, float)) and not isinstance(attribute, bool):
                     result[entity + "#" + name] = str(attribute)
+        if entity.startswith("weather."):
+            # Never trust a similarly named HA attribute or refresh age merely on receipt.
+            reported_key = entity + "#_nodivra_reported_at"
+            result.pop(reported_key, None)
+            if value not in ("unknown", "unavailable"):
+                for name in ("last_reported", "last_updated"):
+                    raw = state.get(name)
+                    try:
+                        if not isinstance(raw, str):
+                            continue
+                        reported = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                        if reported.tzinfo is None:
+                            continue
+                        stamp = reported.timestamp()
+                        if math.isfinite(stamp):
+                            result[reported_key] = str(stamp)
+                            break
+                    except (ValueError, OverflowError, OSError):
+                        continue
         return result
 
     def apply_state(self, event):
         entity = event.get("entity_id")
         if not entity:
             return
+        if entity.startswith("weather."):
+            self.weather_versions[entity] = self.weather_versions.get(entity, 0) + 1
         state = event.get("new_state")
         current = self.flatten_state(dict(state, entity_id=entity)) if state else {}
         keys = {key for key in self.states if key == entity or key.startswith(entity + "#")} | set(current)
@@ -210,6 +233,31 @@ class HomeAssistant:
             return False
         finally:
             self.waiting.pop(identity, None)
+
+    async def refresh_weather(self, entity):
+        """Refresh only a configured weather entity; unchanged reports may emit no state_changed."""
+        if not self.connected or not self.session or not re.fullmatch(r"weather\.[a-z0-9_]+", entity):
+            return
+        version, connection = self.weather_versions.get(entity, 0), self.ws
+        try:
+            async with self.session.get(self.base + "/states/" + entity,
+                                        headers={"Authorization": "Bearer " + self.token},
+                                        timeout=ClientTimeout(total=5), allow_redirects=False) as response:
+                if response.status == 404:
+                    state = None
+                elif response.status == 200:
+                    state = await response.json()
+                    if not isinstance(state, dict) or state.get("entity_id") != entity or not isinstance(state.get("state"), str):
+                        return
+                else:
+                    return
+            # A newer event or a reconnect always wins over an in-flight HTTP snapshot.
+            if self.connected and self.ws is connection and self.weather_versions.get(entity, 0) == version:
+                self.apply_state({"entity_id": entity, "new_state": state})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass  # Existing provider time continues to age; do not fabricate freshness.
 
     async def area_lights(self):
         async def read(kind):
@@ -332,6 +380,7 @@ class Runtime:
         self.tasks = {}
         self.actions = deque()
         self.ticker = None
+        self.weather_task = None
         self.saved_at = {}
         self.recovery_task = None
         self.dashboards = DashboardService(self, path)
@@ -386,6 +435,7 @@ class Runtime:
         await self.engine.start()
         await self.ha.start()
         self.ticker = asyncio.create_task(self.tick())
+        self.weather_task = asyncio.create_task(self.refresh_weather_loop())
 
     async def close(self, app):
         self.closing = True
@@ -393,6 +443,9 @@ class Runtime:
             self.ticker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.ticker
+        if self.weather_task:
+            self.weather_task.cancel()
+            await asyncio.gather(self.weather_task, return_exceptions=True)
         if self.recovery_task:
             self.recovery_task.cancel()
             await asyncio.gather(self.recovery_task, return_exceptions=True)
@@ -439,6 +492,18 @@ class Runtime:
         async with self.lock(identity):
             if identity in self.running:
                 await self.pause(identity, message, interrupted=True)
+
+    async def refresh_weather_loop(self):
+        while True:
+            await asyncio.sleep(60)
+            if not self.ha.connected:
+                continue
+            # Deduplicate across active programs, outside the 100-ms execution cycle.
+            suffix = "#_nodivra_reported_at"
+            entities = {key[:-len(suffix)] for identity in self.running for key in self.inputs.get(identity, [])
+                        if key.endswith(suffix) and re.fullmatch(r"weather\.[a-z0-9_]+", key[:-len(suffix)])}
+            for entity in sorted(entities):
+                await self.ha.refresh_weather(entity)
 
     async def tick(self):
         while True:
@@ -753,7 +818,7 @@ class Runtime:
                 elif automatic:
                     return problem(409, "Kein bestätigter Zustand für den automatischen Wiederanlauf vorhanden.")
                 states = self.ha.states | virtual
-                if (checkpoint or automatic) and any(states.get(key) in (None, "unknown", "unavailable") for key in check["inputs"]):
+                if (checkpoint or automatic) and any(states.get(key) in (None, "unknown", "unavailable") for key in check["inputs"] if key not in (check.get("optionalInputs") or [])):
                     return problem(409, "Wiederanlauf wartet auf verfügbare, aktuelle Eingänge.")
                 self.virtual_values[identity] = virtual
                 snapshot = await self.engine.call(op="load", id=identity, package=record["package"], states=states, date=time.time(), checkpoint=checkpoint)

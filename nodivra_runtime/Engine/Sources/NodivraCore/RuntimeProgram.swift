@@ -17,6 +17,8 @@ public struct RuntimeValidation: Codable, Sendable {
     public var issues: [RuntimeIssue]
     public var inputs: [String]
     public var deviceActions: Int
+    /// Weather dependencies have explicit missing-data behavior inside their block.
+    public var optionalInputs: [String]? = nil
     public var valid: Bool { issues.isEmpty }
 }
 public enum RuntimeCompiler {
@@ -41,7 +43,7 @@ public enum RuntimeCompiler {
             if a.outputType(w.output) != b.inputType(w.input) { fail("Die Datentypen der Anschlüsse passen nicht zusammen. Ein/Aus, Zahlen, Text, Listen und Objekte benötigen jeweils einen passenden Eingang.", b) }
         }
         if ordered(g).count != g.blocks.count { fail("Eine Rückführung benötigt einen Merker. Eine Schleife ohne Zyklusspeicher ist nicht ausführbar.") }
-        var inputs = Set<String>(), actions = 0
+        var inputs = Set<String>(), weatherInputs = Set<String>(), actions = 0
         for b in g.blocks {
             if let definition = b.runtimeDefinition {
                 issues += definition.issues(for: b)
@@ -72,6 +74,11 @@ public enum RuntimeCompiler {
                         for key in ["defaultValue"] + (1...b.inputCount).map({ "value\($0)" }) {
                             if !(0.1...86400).contains(b.number(key, key == "defaultValue" ? 300 : 120)) { fail("Zeitwerte müssen zwischen 0,1 Sekunden und 24 Stunden liegen.", b) }
                         }
+                    }
+                    if f == .daylightEstimate {
+                        if let issue = DaylightEstimate.configurationIssue(b) { fail(issue, b) }
+                        let weather = b.text("weatherEntity")
+                        weatherInputs.formUnion([weather, weather + "#cloud_coverage", weather + "#" + DaylightEstimate.reportedAttribute])
                     }
                     if f == .shiftRegister && b.number("tap", 1) > b.number("length", 8) { fail("Das Ausgangsbit liegt außerhalb des Schieberegisters.", b) }
                     if [.pi, .setpoint, .pwm, .limit].contains(f) && b.number("minimum", 0) >= b.number("maximum", 100) { fail("Minimum muss kleiner als Maximum sein.", b) }
@@ -229,7 +236,7 @@ public enum RuntimeCompiler {
             else { key = nil }
             if let key { if ownership[key] != nil { fail("Mehrere Folgeausgänge steuern dasselbe Ziel. Fasse die Signale zunächst mit ODER zusammen; Zielprioritäten folgen in einer späteren Version.", b) }; ownership[key] = b.id }
         }
-        return .init(issues: issues, inputs: inputs.sorted(), deviceActions: actions)
+        return .init(issues: issues, inputs: inputs.union(weatherInputs).sorted(), deviceActions: actions, optionalInputs: weatherInputs.isEmpty ? nil : weatherInputs.subtracting(inputs).sorted())
     }
     static func ordered(_ g: AutomationGraph) -> [Block] {
         var left = g.blocks, done = Set<UUID>(), result: [Block] = []

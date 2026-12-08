@@ -162,7 +162,7 @@ public struct RuntimeEngine: Sendable {
                     break
                 }
                 var state = functions[b.id] ?? PLCFunctionState()
-                let result = state.evaluate(b, digital: (0..<b.inputCount).map { b.inputType($0) == .digital ? input($0) : nil }, analog: (0..<b.inputCount).map { b.inputType($0) == .analog ? analogInput($0) : nil }, now: time, date: date, calendar: calendar, seed: seed, restoring: restoring)
+                let result = state.evaluate(b, digital: (0..<b.inputCount).map { b.inputType($0) == .digital ? input($0) : nil }, analog: (0..<b.inputCount).map { b.inputType($0) == .analog ? analogInput($0) : nil }, now: time, date: date, calendar: calendar, seed: seed, restoring: restoring, states: states)
                 functions[b.id] = state; value = result.0; analogSignals[b.id] = result.1; functionRemaining[b.id] = result.2
             case .digitalInput:
                 let raw = states[b.inputKey] ?? (b.virtualPLC ? b.initialInput : "unavailable")
@@ -182,7 +182,10 @@ public struct RuntimeEngine: Sendable {
                 value = incoming.map { b.negated ? !$0 : $0 }
                 let n = analogInput()
                 if b.kind == .analogOutput { analogSignals[b.id] = n; value = nil }
-                let changed = b.kind == .digitalOutput ? (value != nil && prior != nil && value != prior) : (n != nil && previousAnalog[b.id] != nil && n != previousAnalog[b.id] && abs(n! - previousAnalog[b.id]!) >= b.number("deadband", 0.1))
+                // A direct daylight mapping publishes its first requested brightness only after
+                // its waiting interval, including 0%. Legacy source/output startup rules stay intact.
+                let daylightPublication = diagnosticWires[b.id]?[0].map { $0.output == 1 && functions[$0.source]?.daylightPublishedAt == time } ?? false
+                let changed = b.kind == .digitalOutput ? (value != nil && prior != nil && value != prior) : (n != nil && (daylightPublication || (previousAnalog[b.id] != nil && n != previousAnalog[b.id] && abs(n! - previousAnalog[b.id]!) >= b.number("deadband", 0.1))))
                 if !seed && changed && !b.virtualPLC {
                     let domain = b.entityID.components(separatedBy: ".")[0]
                     var data: [String: ConfigValue] = [:]
