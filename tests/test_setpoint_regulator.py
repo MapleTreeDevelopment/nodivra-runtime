@@ -52,6 +52,9 @@ class SetpointRegulatorTests(unittest.TestCase):
         self.states = {'sensor.test_lux': '100', 'input_boolean.test_enable': 'on'}
         snapshot = self.call('load', id='reg', package=self.package, states=self.states, date=1700000000)
         self.assertEqual(snapshot['commands'], [])
+        target = snapshot['diagnostics'][self.regulator]['inputs'][1]
+        self.assertEqual(target['status'], 'configured')
+        self.assertEqual(target['value'], 300)
         return snapshot
 
     def step(self, lux=None, enabled=None, seconds=6):

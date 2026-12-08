@@ -11,6 +11,7 @@ public struct RuntimeInputDiagnostic: Codable, Equatable, Identifiable, Sendable
     public var description: String {
         let text = value.map { v in v.bool.map { $0 ? "Ein" : "Aus" } ?? HAConfiguration.compact(v) } ?? "Unbekannt"
         switch status {
+        case "configured": return "Fest eingestellt: \(text)"
         case "unused": return "Nicht verbunden · neutral (\(text))"
         case "missing": return "Nicht verbunden · Wert fehlt"
         case "unknown": return "Verbunden · Wert unbekannt"
@@ -40,6 +41,9 @@ public struct RuntimeBlockDiagnostic: Codable, Equatable, Sendable {
 extension RuntimeEngine {
     func diagnosticInputs(_ b: Block) -> [RuntimeInputDiagnostic] {
         (0..<b.inputCount).map { pin in
+            if b.function == .setpoint && pin == 1 && b.text("setpointSource", "Fest") == "Fest" {
+                return .init(pin: pin, label: b.inputLabels[pin], status: "configured", value: .number(b.number("setpoint", 300)), source: nil, negated: false)
+            }
             let w = diagnosticWires[b.id]?[pin]
             let inverted = b.negatedInputs.contains(pin)
             var value: ConfigValue?
