@@ -1,5 +1,7 @@
 # Nodivra Runtime 0.21.1 und Nodivra Dashboards 0.6.1
 
+**Fertige Runtime-Images vorbereitet:** Der neue manuelle Veröffentlichungsablauf erstellt und prüft ARM64- und AMD64-Images außerhalb des HA-Geräts. Die Vorbereitung startet keine Builds; die aktive Installation bleibt unverändert, bis beide Images öffentlich geprüft verfügbar sind. [Ablauf, Freigabe und Rückkehr](docs/PREBUILT-RUNTIME-IMAGES.md).
+
 Neu in 0.21.1: **Sonnenversätze und Kompatibilitätshinweise.** Gespeicherte Zeitversätze bleiben erhalten und werden lesend von Home Assistant ausgewertet. Alte Bausteinversionen und Verbindungen werden nicht automatisch umgestellt. [Kompatibilität, Grenzen und Prüfstand](docs/RUNTIME-COMPATIBILITY.md).
 
 Seit 0.21.0: **Tageslicht-Schätzung** kombiniert Standort, Sonnenstand und eine Home-Assistant-Wetterentität. Drei einstellbare Zuordnungspunkte liefern Lampenhelligkeit in Prozent. [Einrichtung, Datenalter und Grenzen](docs/DAYLIGHT-ESTIMATE.md). Quellcode-Veröffentlichung ohne Build; Swift-Funktionstests sind vorbereitet, noch nicht ausgeführt.

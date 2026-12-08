@@ -1,0 +1,52 @@
+name: Verify published runtime images (no build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full source commit used for the published images
+        type: string
+        required: true
+      version:
+        description: Published runtime version to verify
+        type: string
+        required: true
+
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/mapletreedevelopment/nodivra-runtime
+  VERSION: ${{ inputs.version }}
+  SOURCE_SHA: ${{ inputs.source_sha }}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/pegasus'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Check release metadata
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python3 scripts/runtime_images.py prepare --version "$VERSION" --source "$SOURCE_SHA" --output release-meta.json
+      - name: Pull both platforms without any registry login
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/nodivra-anonymous
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          docker pull --platform linux/amd64 "$IMAGE:$VERSION"
+          docker pull --platform linux/arm64 "$IMAGE:$VERSION"
+      - name: Verify digests and labels and write the proposal
+        run: python3 scripts/runtime_images.py verify --version "$VERSION" --source "$SOURCE_SHA" --output activation
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: runtime-image-activation-${{ inputs.version }}
+          path: activation/
+          if-no-files-found: error
+          retention-days: 90
